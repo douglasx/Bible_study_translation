@@ -1,0 +1,25 @@
+# Web scraping and automation
+selenium>=4.15.0
+webdriver-manager>=4.0.0
+requests>=2.31.0
+beautifulsoup4>=4.12.0
+
+# PDF processing
+pypdf2>=3.0.0
+pymupdf>=1.23.0  # fitz
+reportlab>=4.0.0
+pdf2image>=1.16.0
+pillow>=10.0.0
+
+# Translation
+openai>=1.0.0  # For BabelDOC API
+google-generativeai>=0.3.0  # Gemini API (fallback)
+googletrans>=4.0.0  # Alternative translation
+
+# Utilities
+python-dotenv>=1.0.0
+pandas>=2.0.0
+tqdm>=4.66.0
+
+# Date handling
+python-dateutil>=2.8.0
