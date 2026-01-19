@@ -44,8 +44,6 @@ class Config:
             missing.append("SU101_USERNAME")
         if not cls.SU101_PASSWORD:
             missing.append("SU101_PASSWORD")
-        if not cls.BABELDOC_API_KEY and not cls.GEMINI_API_KEY:
-            missing.append("BABELDOC_API_KEY or GEMINI_API_KEY (at least one required)")
         
         if missing:
             raise ValueError(

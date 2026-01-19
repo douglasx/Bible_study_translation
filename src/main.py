@@ -11,12 +11,16 @@ from translator import HybridTranslator
 class BibleStudyTranslator:
     """Main application coordinating download, translation, and PDF generation."""
     
-    def __init__(self):
+    def __init__(self, download_only=False):
         """Initialize the translator with all components."""
         Config.validate()
         self.downloader = SU101Downloader()
-        self.processor = PDFProcessor()
-        self.translator = HybridTranslator()
+        self.download_only = download_only
+        
+        # Only initialize translation components if needed
+        if not download_only:
+            self.processor = PDFProcessor()
+            self.translator = HybridTranslator()
     
     def process_single_pdf(self, pdf_path: Path, use_document_api: bool = True) -> Path:
         """
@@ -153,7 +157,9 @@ def main():
     args = parser.parse_args()
     
     try:
-        translator = BibleStudyTranslator()
+        # For download mode, skip translation initialization
+        download_only = (args.mode == "download")
+        translator = BibleStudyTranslator(download_only=download_only)
         
         if args.mode == "download":
             translator.downloader.download_date_range(

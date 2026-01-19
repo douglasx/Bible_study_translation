@@ -67,60 +67,185 @@ Bible_study_translation/
 
 ## Usage
 
-### Full Pipeline (Download + Translate)
+### Quick Start
+
+Before using the tool, activate the virtual environment:
 
 ```bash
-cd src
-python main.py full
+cd /Users/zeliangxu/walk_in_light/Bible_study_translation
+source venv/bin/activate
 ```
 
-This will:
-1. Download all PDFs from START_DATE to END_DATE
-2. Translate each PDF
-3. Generate new PDFs with English text
+### Download PDFs (Primary Use)
 
-### Download Only
+Download Bible study materials for a date range:
 
 ```bash
-python main.py download -s 2026-01-01 -e 2026-01-31
+# Download PDFs for a specific date range
+python src/main.py download -s 2026-01-01 -e 2026-01-31
+
+# Download just a few days
+python src/main.py download -s 2026-01-01 -e 2026-01-05
+```
+
+**Example Output:**
+```
+============================================================
+📥 SU101 Downloader - One-at-a-time Mode
+============================================================
+Date range: 2026-01-01 to 2026-01-05
+Total days: 5
+Download directory: .../downloads
+
+⚠️  This will take approximately 0.5 hours
+   (30 sec wait per download)
+============================================================
+
+[1/5] Processing 2026-01-01...
+📄 Attempting download: 20260101.pdf
+✅ Downloaded successfully: 20260101.pdf (3776921 bytes)
+
+[2/5] Processing 2026-01-02...
+⏱️  No PDF file detected (file may not exist for this date)
+...
+```
+
+Downloaded files are automatically renamed to `YYYYMMDD.pdf` format and saved in the `downloads/` folder.
+
+**Notes:**
+- Not all dates may have available materials (some will fail, which is normal)
+- Each PDF download has a **30-second timeout** (if not downloaded within 30 seconds, it's skipped)
+- Downloads run sequentially with browser restart between each file
+- The tool handles missing files gracefully and reports them in the summary
+- Downloads proceed without requiring login (direct URL access)
+- Downloaded files are cached - running the same date range again will skip existing files
+
+### Download Options
+
+```bash
+# Using default dates from .env (2026-01-01 to 2026-03-31)
+python src/main.py download
+
+# Specify custom date range
+python src/main.py download -s 2026-01-15 -e 2026-01-20
+
+# Short date format also works
+python src/main.py download -s 2026-01-01 -e 2026-02-28
+```
+
+### Translation (Currently Disabled)
+
+Translation functionality is currently disabled. To use it in the future, you'll need to:
+
+1. Add an API key to `.env`:
+   ```bash
+   GEMINI_API_KEY=your_key_here
+   # or
+   BABELDOC_API_KEY=your_key_here
+   ```
+
+2. Re-enable translation modules in the code
+
+For now, focus on downloading the PDFs first.
+
+### Testing
+
+Test the downloader with a single PDF:
+
+```bash
+python test_direct_download.py
+```
+
+This will download 2 test PDFs (2026-01-01 and 2026-01-04) without requiring login credentials.
+
+### File Organization
+
+After downloading, your folder structure looks like:
+
+```
+downloads/
+├── 20260101.pdf    # Downloaded 2026-01-01
+├── 20260103.pdf    # Downloaded 2026-01-03
+├── 20260104.pdf    # Downloaded 2026-01-04
+└── ...
+
+translated/        # (For future translation output)
+└── (empty for now)
+```
+
+## Usage Tips
+
+1. **Check Download Progress**: Open the `downloads/` folder to see completed downloads in real-time
+
+2. **Resume Downloads**: The tool only downloads new files. Running it again with the same date range is safe
+
+3. **Handle Missing Dates**: If a date fails, it may not have materials available on SU101. Check the website manually
+
+4. **Background Execution**: Run downloads in the background:
+   ```bash
+   nohup python src/main.py download -s 2026-01-01 -e 2026-12-31 > download.log 2>&1 &
+   ```
+
+5. **Monitor Downloads**: Check the log file:
+   ```bash
+   tail -f download.log
+   ```
+
+## Full Pipeline (Download + Translate)
+
+```bash
+# Download PDFs for a specific date range
+python src/main.py download -s 2026-01-01 -e 2026-01-31
+
+# Translate existing PDFs
+python src/main.py translate
+
+# Or do both at once (when translation is enabled)
+python src/main.py full -s 2026-01-01 -e 2026-01-07
 ```
 
 ### Translate Existing PDFs
 
+When translation is enabled, translate downloaded PDFs:
+
 ```bash
 # Translate all PDFs in downloads folder
-python main.py translate
+python src/main.py translate
 
 # Translate a specific PDF
-python main.py translate -f ../downloads/20260101.pdf
+python src/main.py translate -f downloads/20260101.pdf
 ```
 
-### Custom Date Range
-
-```bash
-python main.py full -s 2026-01-01 -e 2026-01-07
-```
-
-## How It Works
+### How It Works
 
 1. **Download Phase**
-   - Logs into SU101 website using Selenium
-   - Navigates to each date in the specified range
-   - Downloads PDF for each day
+   - Builds direct PDF URLs based on date and quarter (e.g., `2026q1`)
+   - **Handles encoding variations**: Automatically tries both `big5` (traditional Chinese) and `gb` (simplified Chinese) encodings
+   - Downloads PDFs directly to `downloads/` folder
+   - Automatically renames to `YYYYMMDD.pdf` format
+   - No login required (direct URL access)
+   - Gracefully handles missing dates (some dates may not have materials available)
 
-2. **Extraction Phase**
-   - Extracts text from each PDF using PyMuPDF
-   - Preserves layout information (position, font, size)
+2. **Translation Phase** (when enabled)
+   - Extracts text from each PDF
+   - Sends to translation API
+   - Generates new English PDFs
+   - Saves to `translated/` folder
 
-3. **Translation Phase**
-   - Sends Chinese text to Gemini API
-   - Uses context-aware prompts for biblical terminology
-   - Processes text in batches
+### URL Pattern Details
 
-4. **Generation Phase**
-   - Creates new PDF with translated text
-   - Maintains original layout and positioning
-   - Preserves fonts and formatting
+The downloader constructs URLs in the following format:
+```
+https://www.su101.net/su101/{YEAR}q{QUARTER}/{ENCODING}/{MONTH}月{DAY}日.pdf
+```
+
+**Examples:**
+- `https://www.su101.net/su101/2026q1/big5/01月07日.pdf` (January 7, 2026 - big5)
+- `https://www.su101.net/su101/2026q1/gb/01月01日.pdf` (January 1, 2026 - gb)
+
+The tool automatically tries both `big5` and `gb` encodings for each date since the website uses different encodings for different days.
+
+
 
 ## Configuration
 

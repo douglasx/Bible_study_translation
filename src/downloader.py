@@ -2,15 +2,11 @@
 
 import time
 import os
+import random
 from pathlib import Path
 from datetime import datetime, timedelta
 from selenium import webdriver
-from selenium.webdriver.common.by import By
-from selenium.webdriver.common.keys import Keys
-from selenium.webdriver.support.ui import WebDriverWait
-from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.chrome.service import Service
-from selenium.common.exceptions import TimeoutException, NoSuchElementException
 from webdriver_manager.chrome import ChromeDriverManager
 from config import Config
 
@@ -19,10 +15,9 @@ class SU101Downloader:
     """Download daily Bible study materials from SU101."""
     
     def __init__(self):
-        """Initialize the downloader with Chrome webdriver."""
+        """Initialize the downloader."""
         self.config = Config
         self.driver = None
-        self._setup_driver()
     
     def _setup_driver(self):
         """Set up Chrome webdriver with appropriate options."""
@@ -38,255 +33,132 @@ class SU101Downloader:
         }
         options.add_experimental_option("prefs", prefs)
         
-        # Keep browser visible for debugging
-        # options.add_argument("--headless")
+        # Browser-like settings
+        options.add_argument("user-agent=Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+        options.add_argument("--disable-blink-features=AutomationControlled")
+        options.add_experimental_option("excludeSwitches", ["enable-automation"])
+        options.add_experimental_option("useAutomationExtension", False)
         options.add_argument("--no-sandbox")
         options.add_argument("--disable-dev-shm-usage")
         
         service = Service(ChromeDriverManager().install())
         self.driver = webdriver.Chrome(service=service, options=options)
         self.driver.maximize_window()
-        print(f"Chrome webdriver initialized")
-        print(f"Download directory: {self.config.DOWNLOADS_DIR.absolute()}")
+        
+        print(f"  🌐 Chrome webdriver initialized")
     
-    def login(self):
-        """Login to SU101 website."""
-        try:
-            print("Navigating to SU101 login page...")
-            self.driver.get(f"{self.config.SU101_BASE_URL}")
-            time.sleep(2)
+    def _close_driver(self):
+        """Close the webdriver completely."""
+        if self.driver:
+            self.driver.quit()
+            self.driver = None
+            print(f"  🔒 Browser closed")
+    
+    def _get_quarter_from_date(self, date: datetime) -> str:
+        """
+        Get quarter string from date (q1, q2, q3, q4).
+        
+        Args:
+            date: Date to get quarter for
             
-            wait = WebDriverWait(self.driver, 15)
-            
-            # Try different login field selectors
-            print("Looking for login form...")
-            username_field = None
-            password_field = None
-            
-            # Try common field name/id patterns
-            username_selectors = [
-                (By.ID, "username"),
-                (By.ID, "user"),
-                (By.NAME, "username"),
-                (By.NAME, "user"),
-                (By.CSS_SELECTOR, "input[type='text']"),
-                (By.CSS_SELECTOR, "input[type='email']"),
-            ]
-            
-            for by, selector in username_selectors:
-                try:
-                    username_field = wait.until(EC.presence_of_element_located((by, selector)))
-                    print(f"✓ Found username field with {by}: {selector}")
-                    break
-                except TimeoutException:
-                    continue
-            
-            if not username_field:
-                print("❌ Could not find username field. Please inspect the page manually.")
-                input("Press Enter after logging in manually in the browser...")
-                return
-            
-            # Find password field
-            password_selectors = [
-                (By.ID, "password"),
-                (By.ID, "pass"),
-                (By.NAME, "password"),
-                (By.NAME, "pass"),
-                (By.CSS_SELECTOR, "input[type='password']"),
-            ]
-            
-            for by, selector in password_selectors:
-                try:
-                    password_field = self.driver.find_element(by, selector)
-                    print(f"✓ Found password field with {by}: {selector}")
-                    break
-                except NoSuchElementException:
-                    continue
-            
-            if not password_field:
-                print("❌ Could not find password field")
-                input("Press Enter after logging in manually...")
-                return
-            
-            # Fill in credentials
-            print("Entering credentials...")
-            username_field.clear()
-            username_field.send_keys(self.config.SU101_USERNAME)
-            time.sleep(0.5)
-            
-            password_field.clear()
-            password_field.send_keys(self.config.SU101_PASSWORD)
-            time.sleep(0.5)
-            
-            # Try to find and click login button
-            print("Looking for login button...")
-            login_button = None
-            button_selectors = [
-                (By.CSS_SELECTOR, "button[type='submit']"),
-                (By.CSS_SELECTOR, "input[type='submit']"),
-                (By.XPATH, "//button[contains(text(), 'Login')]"),
-                (By.XPATH, "//button[contains(text(), 'Sign in')]"),
-                (By.XPATH, "//input[@value='Login']"),
-            ]
-            
-            for by, selector in button_selectors:
-                try:
-                    login_button = self.driver.find_element(by, selector)
-                    print(f"✓ Found login button with {by}: {selector}")
-                    break
-                except NoSuchElementException:
-                    continue
-            
-            if login_button:
-                login_button.click()
-            else:
-                # Try submitting with Enter key
-                print("Trying to submit with Enter key...")
-                password_field.send_keys(Keys.RETURN)
-            
-            # Wait for login to complete
-            time.sleep(3)
-            print("✅ Login attempt completed")
-            print(f"Current URL: {self.driver.current_url}")
-            
-        except Exception as e:
-            print(f"❌ Login error: {e}")
-            print("You can login manually in the browser window...")
-            input("Press Enter after logging in manually to continue...")
+        Returns:
+            Quarter string like 'q1'
+        """
+        quarter = (date.month - 1) // 3 + 1
+        return f"q{quarter}"
     
     def download_pdf_for_date(self, date: datetime) -> Path:
         """
-        Download PDF for a specific date.
+        Download PDF for a specific date using Selenium.
+        Browser will be closed after each download to reset session.
         
         Args:
-            date: Date to download material for
+            date: Date to download PDF for
             
         Returns:
             Path to downloaded PDF file
+            
+        Raises:
+            Exception: If download fails
         """
+        year = date.year
+        month = date.strftime("%m")
+        day = date.strftime("%d")
+        quarter = self._get_quarter_from_date(date)
+        
+        # Generate filename and path
+        filename = f"{year}{month}{day}.pdf"
+        filepath = self.config.DOWNLOADS_DIR / filename
+        
+        # Check if file already exists
+        if filepath.exists() and filepath.stat().st_size > 10000:  # > 10KB means likely complete
+            print(f"  ✅ File {filename} already exists ({filepath.stat().st_size} bytes)")
+            return filepath
+        
+        # Construct the PDF URL (big5 encoding)
+        pdf_url = (
+            f"{self.config.SU101_BASE_URL}/su101/{year}{quarter}/big5/"
+            f"{month}%E6%9C%88{day}%E6%97%A5.pdf"
+        )
+        
+        print(f"  📄 Attempting download: {filename}")
+        print(f"  🔗 URL: {pdf_url}")
+        
         try:
-            # Navigate to the quarterly page
-            url = f"{self.config.SU101_BASE_URL}/2026q1"
-            print(f"Navigating to: {url}")
-            self.driver.get(url)
-            time.sleep(2)
+            # Setup fresh browser
+            self._setup_driver()
             
-            # Format date for searching
-            date_str = date.strftime("%m/%d/%Y")
-            date_str_alt = date.strftime("%Y-%m-%d")
-            date_str_alt2 = date.strftime("%m/%d")
-            date_str_cn = date.strftime("%m月%d日")
+            # Small delay before navigating
+            time.sleep(random.uniform(2, 4))
             
-            print(f"Looking for date: {date_str} (or {date_str_alt}, {date_str_alt2}, {date_str_cn})")
+            # Navigate to PDF URL
+            self.driver.get(pdf_url)
             
-            # Count files before download
-            files_before = set(self.config.DOWNLOADS_DIR.glob("*.pdf"))
-            
-            # Try multiple strategies to find the date link
-            date_link = None
-            wait = WebDriverWait(self.driver, 10)
-            
-            link_patterns = [
-                f"//a[contains(text(), '{date_str}')]",
-                f"//a[contains(text(), '{date_str_alt}')]",
-                f"//a[contains(text(), '{date_str_alt2}')]",
-                f"//a[contains(text(), '{date_str_cn}')]",
-                f"//a[contains(@href, '{date.strftime('%Y%m%d')}')]",
-                f"//a[contains(@href, '{date_str_alt}')]",
-            ]
-            
-            for pattern in link_patterns:
-                try:
-                    date_link = wait.until(EC.element_to_be_clickable((By.XPATH, pattern)))
-                    print(f"✓ Found date link with pattern: {pattern}")
-                    break
-                except TimeoutException:
-                    continue
-            
-            if not date_link:
-                print(f"⚠️  Could not find link for {date_str}")
-                print("Available links on page:")
-                links = self.driver.find_elements(By.TAG_NAME, "a")
-                for link in links[:20]:  # Show first 20 links
-                    print(f"  - {link.text[:50]} | href: {link.get_attribute('href')}")
-                return None
-            
-            # Click the date link
-            self.driver.execute_script("arguments[0].scrollIntoView(true);", date_link)
-            time.sleep(0.5)
-            date_link.click()
-            print("Clicked date link, waiting for page to load...")
-            time.sleep(2)
-            
-            # Look for PDF download link/button
-            pdf_patterns = [
-                "//a[contains(@href, '.pdf')]",
-                "//a[contains(text(), 'PDF')]",
-                "//a[contains(text(), 'pdf')]",
-                "//a[contains(text(), '下载')]",  # Chinese "download"
-                "//button[contains(text(), 'PDF')]",
-                "//a[contains(@class, 'download')]",
-            ]
-            
-            pdf_button = None
-            for pattern in pdf_patterns:
-                try:
-                    pdf_button = wait.until(EC.element_to_be_clickable((By.XPATH, pattern)))
-                    print(f"✓ Found PDF button with pattern: {pattern}")
-                    break
-                except TimeoutException:
-                    continue
-            
-            if not pdf_button:
-                print("⚠️  Could not find PDF download button")
-                print(f"Current URL: {self.driver.current_url}")
-                print("Available links:")
-                links = self.driver.find_elements(By.TAG_NAME, "a")
-                for link in links[:20]:
-                    href = link.get_attribute('href')
-                    if href and ('.pdf' in href or 'download' in href.lower()):
-                        print(f"  - {link.text} | href: {href}")
-                return None
-            
-            # Click PDF download
-            self.driver.execute_script("arguments[0].scrollIntoView(true);", pdf_button)
-            time.sleep(0.5)
-            pdf_button.click()
-            print("Clicked PDF download button")
-            
-            # Wait for download to complete
-            print("Waiting for download to complete...")
+            # Wait for download to complete (check for file)
             max_wait = 30
-            for i in range(max_wait):
-                time.sleep(1)
-                files_after = set(self.config.DOWNLOADS_DIR.glob("*.pdf"))
-                new_files = files_after - files_before
+            wait_interval = 2
+            elapsed = 0
+            last_size = 0
+            stable_count = 0
+            
+            while elapsed < max_wait:
+                time.sleep(wait_interval)
+                elapsed += wait_interval
                 
-                if new_files:
-                    downloaded_file = list(new_files)[0]
-                    # Rename to standard format
-                    expected_filename = f"{date.strftime('%Y%m%d')}.pdf"
-                    target_path = self.config.DOWNLOADS_DIR / expected_filename
+                # Check if PDF file exists
+                if filepath.exists():
+                    file_size = filepath.stat().st_size
                     
-                    if downloaded_file != target_path:
-                        downloaded_file.rename(target_path)
-                        downloaded_file = target_path
-                    
-                    print(f"✅ Downloaded: {downloaded_file}")
-                    return downloaded_file
+                    # If file size is stable and > 10KB, consider it complete
+                    if file_size == last_size and file_size > 10000:
+                        stable_count += 1
+                        if stable_count >= 2:  # Stable for 4 seconds
+                            print(f"  ✅ Downloaded successfully: {filename} ({file_size} bytes)")
+                            return filepath
+                    else:
+                        stable_count = 0
+                        last_size = file_size
+                
+                # Check for .crdownload file (download in progress)
+                crdownload = self.config.DOWNLOADS_DIR / f"{filename}.crdownload"
+                if crdownload.exists():
+                    size_mb = crdownload.stat().st_size / (1024 * 1024)
+                    print(f"  ⏳ Download in progress... ({size_mb:.1f} MB)")
             
-            print(f"⏱️  Download timeout after {max_wait} seconds")
-            return None
-            
+            # Timeout
+            raise Exception(f"Download timeout after {max_wait} seconds")
+                
         except Exception as e:
-            print(f"❌ Error downloading PDF for {date_str}: {e}")
-            import traceback
-            traceback.print_exc()
-            return None
+            print(f"  ❌ Failed to download {filename}: {str(e)}")
+            raise
+        finally:
+            # Always close browser after each download
+            self._close_driver()
     
     def download_date_range(self, start_date: str, end_date: str):
         """
         Download PDFs for a range of dates.
+        Downloads one PDF at a time, closes browser, waits 5 minutes, then continues.
         
         Args:
             start_date: Start date in YYYY-MM-DD format
@@ -297,15 +169,14 @@ class SU101Downloader:
         
         total_days = (end - start).days + 1
         print(f"\n{'='*60}")
-        print(f"📥 SU101 Downloader")
+        print(f"📥 SU101 Downloader - One-at-a-time Mode")
         print(f"{'='*60}")
         print(f"Date range: {start_date} to {end_date}")
         print(f"Total days: {total_days}")
         print(f"Download directory: {self.config.DOWNLOADS_DIR}")
+        print(f"\n⚠️  This will take approximately {total_days * 6 / 60:.1f} hours")
+        print(f"   (5 min wait between each download)")
         print(f"{'='*60}\n")
-        
-        # Login once
-        self.login()
         
         # Download each day
         current_date = start
@@ -313,19 +184,31 @@ class SU101Downloader:
         failed_dates = []
         
         while current_date <= end:
-            print(f"\n[{downloaded_count + 1}/{total_days}] Processing {current_date.strftime('%Y-%m-%d')}...")
-            pdf_path = self.download_pdf_for_date(current_date)
+            print(f"\n[{downloaded_count + len(failed_dates) + 1}/{total_days}] Processing {current_date.strftime('%Y-%m-%d')}...")
             
-            if pdf_path and pdf_path.exists():
-                downloaded_count += 1
-            else:
+            try:
+                pdf_path = self.download_pdf_for_date(current_date)
+                
+                if pdf_path and pdf_path.exists():
+                    downloaded_count += 1
+                    print(f"  ✅ Success! Total downloaded: {downloaded_count}/{total_days}")
+                else:
+                    failed_dates.append(current_date.strftime('%Y-%m-%d'))
+                    print(f"  ❌ Failed!")
+            except Exception as e:
                 failed_dates.append(current_date.strftime('%Y-%m-%d'))
+                print(f"  ❌ Exception: {str(e)}")
             
             # Move to next day
             current_date += timedelta(days=1)
             
-            # Small delay between downloads
-            time.sleep(2)
+            # 30-second wait between downloads (except after the last one)
+            if current_date <= end:
+                wait_minutes = 0.5
+                wait_seconds = wait_minutes * 60
+                print(f"\n  ⏸️  Waiting {wait_minutes} minutes before next download...")
+                print(f"  ⏰ Will resume at {(datetime.now() + timedelta(seconds=wait_seconds)).strftime('%H:%M:%S')}")
+                time.sleep(wait_seconds)
         
         print(f"\n{'='*60}")
         print(f"📊 Download Summary")
@@ -342,9 +225,7 @@ class SU101Downloader:
     
     def close(self):
         """Close the webdriver."""
-        if self.driver:
-            self.driver.quit()
-            print("\n🔒 Browser closed")
+        self._close_driver()
 
 
 if __name__ == "__main__":
