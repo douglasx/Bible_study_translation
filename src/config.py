@@ -16,8 +16,8 @@ class Config:
     SU101_BASE_URL = "https://www.su101.net"
     
     # Translation APIs
-    BABELDOC_API_KEY = os.getenv("BABELDOC_API_KEY")
-    BABELDOC_API_URL = os.getenv("BABELDOC_API_URL", "https://api.babeldoc.ai")
+    ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")
+    ANTHROPIC_MODEL = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-6")
     GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
     
     # Date range
