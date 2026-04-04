@@ -103,6 +103,8 @@ python translate_all.py --debug
 - Skips any PDF that already has a `translated_*.pdf` in `translated/`
 - Safe to re-run — only translates what's new
 
+# translate single file
+python src/main.py translate -f downloads/20260501.pdf
 ---
 
 ### Use Case 2: Download + Translate a Date Range
